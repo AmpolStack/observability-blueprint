@@ -1,8 +1,8 @@
 # Feature: laboratorio-comparativo
 
 Objetivo: laboratorio local (sin cloud, sin AWS) para ejecutar el mismo pipeline OpenTelemetry contra los perfiles A (LGTM) y B (SigNoz), medir consumo real y evaluar la experiencia "APM casual" (servicios, RED, trazas, logs correlacionados).
-Branch: N/A — `C:\Users\hsperez\observability-blueprint` no es un repositorio git (decisión del usuario). Sin commits; la resiembra de estado es este documento + mirror en Engram.
-Delivery: entrega local única; artefactos en `lab/` (layout por perfil: `lab/lab-a`, `lab/lab-b`) + `docs/raw/07-laboratorio-comparativo.md`.
+Branch: `main` — repositorio privado en `https://github.com/AmpolStack/observability-blueprint`. Los work-unit commits se hacen ahí.
+Delivery: artefactos en `lab/` (layout por perfil: `lab/lab-a`, `lab/lab-b`) + documentación condensada en `docs/` + serie original en `docs/raw/`.
 Runner: Docker Desktop 29.10.1 (WSL2, engine: 16 vCPU / 15.4 GiB RAM) + smoke tests HTTP.
 
 ## Specs
@@ -85,3 +85,10 @@ Runner: Docker Desktop 29.10.1 (WSL2, engine: 16 vCPU / 15.4 GiB RAM) + smoke te
 - Simplificación: la red externa `lab-net` deja de usarse; el gateway y el ingester conviven en la red de proyecto `lab-b_default` (alias `signoz-ingester`). Ya no hay prerequisito de crear redes a mano.
 - Comandos vigentes: `cd lab/lab-a && docker compose up -d --build`; `cd lab/lab-b && docker compose up -d --build`; `down -v` borra datos del perfil. Puertos y nombres de volúmenes sin cambios: los datos existentes se conservan.
 - Evidencia: `docker compose config -q` OK en ambos perfiles y toda ruta de bind mount resuelta existe en disco. No se ejecutó `up`: Docker Engine estaba apagado durante la reorganización; la validación de runtime queda pendiente.
+
+### L8 — documentación condensada y publicación (2026-12-11)
+
+- Nueva documentación navegable: `docs/comparativa.md` (decisión A/B con puntajes y árbol), `docs/arquitectura.md` (modelo de producción y aislamiento del lab) y `docs/instalacion.md` (runtime Compose, mapa de carpetas/archivos, instalación A/B, puertos, medición, troubleshooting y actualización de SigNoz vía Foundry). README raíz y `docs/README.md` reescritos como índices.
+- Aclaración clave documentada: ambos perfiles corren con `docker compose`. Foundry **no** es un runtime: es el generador del render vendorizado de SigNoz que vive en `lab/lab-b/` (Foundry v0.5.0, SigNoz v0.154.0).
+- Seis diagramas Mermaid nuevos con la convención "Qué muestra / Qué implica"; enlaces internos verificados; sin dialectos prohibidos.
+- Publicación: repositorio git inicializado en `main`, primer commit `98e4ad7`, remoto privado `https://github.com/AmpolStack/observability-blueprint`. Se eligió privado porque `docs/raw` contiene IPs y rutas internas del entorno on-premise.
