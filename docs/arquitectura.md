@@ -40,7 +40,7 @@ El muestreo se aplica **después** de ver la traza completa: se conserva el 100%
 
 ## Dónde vive el backend
 
-El eje es el costo de egreso: el tráfico desde on-premise hacia AWS es ingreso (gratis), mientras que desde AWS hacia internet se cobra por GB. Por eso el backend central va en **AWS**, y el on-premise solo ejecuta collectors. El servidor on-premise actual no tiene margen para alojarlo (≈2.8 GiB de RAM libres y disco al 96%).
+El eje es el costo de egreso: el tráfico desde on-premise hacia AWS es ingreso (gratis), mientras que desde AWS hacia internet se cobra por GB. Por eso la recomendación del estudio es el backend central en **AWS**, y el on-premise solo ejecuta collectors. La máquina on-premise de referencia —la evaluada en este estudio, no necesariamente la definitiva— no tiene margen para alojarlo: ≈2.8 GiB de RAM libres y disco al 96%.
 
 ## Laboratorio local
 

@@ -239,5 +239,5 @@ No hace falta Foundry para el uso diario: solo para regenerar.
 
 - Es un laboratorio: puertos solo en loopback, sin TLS, retención de 24 h en A y sin backups ni alta disponibilidad.
 - A y B comparten el mismo Docker Engine: el aislamiento es de red y de proyecto, no de recursos.
-- El servidor on-premise actual no puede alojar el backend; el laboratorio corre en un portátil y el destino de producción es AWS.
+- La máquina on-premise evaluada no puede alojar el backend; el laboratorio corre en un portátil. El estudio recomienda AWS para el backend en este escenario; la máquina on-premise definitiva queda por definir.
 - Para dimensionar producción, usa [`raw/05-dimensionamiento-y-operacion.md`](raw/05-dimensionamiento-y-operacion.md).

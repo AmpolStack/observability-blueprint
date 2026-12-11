@@ -92,3 +92,9 @@ Runner: Docker Desktop 29.10.1 (WSL2, engine: 16 vCPU / 15.4 GiB RAM) + smoke te
 - Aclaración clave documentada: ambos perfiles corren con `docker compose`. Foundry **no** es un runtime: es el generador del render vendorizado de SigNoz que vive en `lab/lab-b/` (Foundry v0.5.0, SigNoz v0.154.0).
 - Seis diagramas Mermaid nuevos con la convención "Qué muestra / Qué implica"; enlaces internos verificados; sin dialectos prohibidos.
 - Publicación: repositorio git inicializado en `main`, primer commit `98e4ad7`, remoto privado `https://github.com/AmpolStack/observability-blueprint`. Se eligió privado porque `docs/raw` contiene IPs y rutas internas del entorno on-premise.
+
+### L9 — precisión sobre datos privados y visibilidad (2026-12-11)
+
+- El usuario aclaró que las rutas de `docs/raw` son privadas de su máquina/red y que la máquina on-premise evaluada es tentativa, no el destino definitivo. Precisión aplicada en `docs/arquitectura.md` e `docs/instalacion.md`: se eliminó la lectura de "servidor actual = destino de producción".
+- Contenido real en `docs/raw`: una IP privada RFC1918 (`192.168.100.209`), nombres de shares SMB y rutas de usuario. No hay credenciales, tokens ni direcciones públicas.
+- El repositorio pasó a **público** a pedido del usuario (`visibility: PUBLIC`). `docs/raw` se conserva sin editar.
