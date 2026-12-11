@@ -1,0 +1,60 @@
+# Gateway collector for profile B (SigNoz).
+# Same receiver and same tail-sampling policy as profile A, so both backends
+# see the same sampled stream. SigNoz ingester (Foundry stack) is reached by
+# DNS alias on the shared lab-net network.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 384
+  tail_sampling:
+    decision_wait: 3s
+    num_traces: 50000
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: 600
+      - name: baseline
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 20
+  batch:
+    timeout: 5s
+    send_batch_size: 2048
+
+exporters:
+  otlp/signoz:
+    endpoint: signoz-ingester:4317
+    tls:
+      insecure: true
+
+service:
+  telemetry:
+    metrics:
+      level: basic
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, tail_sampling, batch]
+      exporters: [otlp/signoz]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/signoz]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/signoz]

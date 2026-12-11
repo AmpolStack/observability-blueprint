@@ -1,0 +1,10 @@
+# Internal index / tooling artifacts
+.codegraph/
+
+# OS noise
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Local scratch
+*.log

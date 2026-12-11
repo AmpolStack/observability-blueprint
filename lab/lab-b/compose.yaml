@@ -1,0 +1,274 @@
+# Lab B — SigNoz profile (single all-in-one backend on ClickHouse).
+#
+# One self-contained Compose project. Pipeline:
+#   four polyglot services -> otel-agent -> otel-gateway -> signoz-ingester
+#     -> ClickHouse (traces, metrics, logs) + SigNoz UI.
+#
+# Run from this directory:
+#   docker compose up -d --build
+#   docker compose down          # keep data
+#   docker compose down -v       # wipe lab volumes (ClickHouse + Keeper pair!)
+#
+# The four app services are intentionally duplicated in ../lab-a/compose.yaml
+# so each lab is one readable file. Only the gateway/backends differ; if you
+# change a service here, mirror it there.
+#
+# SigNoz backend vendored from the official Foundry v0.5.0 render:
+# https://github.com/SigNoz/foundry/tree/main/docs/examples/docker/compose
+# Changes vs upstream: SigNoz pinned to v0.154.0, UI/ClickHouse bound to
+# loopback, OTLP ports not published (the gateway reaches the ingester by DNS
+# alias), LOW_CARDINAL_EXCEPTION_GROUPING explicit, and OpAMP management
+# disabled (see ingester command; docs/raw/07-laboratorio-comparativo.md §10.5).
+
+name: lab-b
+
+services:
+  # ---------------------------------------------------------------- apps ----
+  next-web:
+    build: ../services/next-web
+    environment:
+      OTEL_SERVICE_NAME: next-web
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=lab,deployment.environment=lab"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      NEST_API_URL: http://nest-api:8002
+    ports:
+      - "127.0.0.1:3011:3000"
+    depends_on:
+      - otel-agent
+
+  nest-api:
+    build: ../services/nest-api
+    environment:
+      OTEL_SERVICE_NAME: nest-api
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=lab,deployment.environment=lab"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      PYTHON_API_URL: http://python-api:8001
+    ports:
+      - "127.0.0.1:8012:8002"
+    depends_on:
+      - otel-agent
+
+  python-api:
+    build: ../services/python-api
+    environment:
+      OTEL_SERVICE_NAME: python-api
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=lab,deployment.environment=lab"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      DOTNET_API_URL: http://dotnet-api:8003
+    ports:
+      - "127.0.0.1:8011:8001"
+    depends_on:
+      - otel-agent
+
+  dotnet-api:
+    build: ../services/dotnet-api
+    environment:
+      OTEL_SERVICE_NAME: dotnet-api
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=lab,deployment.environment=lab"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      OTEL_METRIC_EXPORT_INTERVAL: "15000"
+    ports:
+      - "127.0.0.1:8013:8003"
+    depends_on:
+      - otel-agent
+
+  loadgen:
+    build: ../services/loadgen
+    environment:
+      TARGET_URL: http://next-web:3000
+      LAB_RATE: "10"
+      LAB_DURATION: "600"
+      LAB_SEED: "42"
+    depends_on:
+      - next-web
+
+  # ------------------------------------------------------------ pipeline ----
+  otel-agent:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../otel/agent.yaml:/etc/otelcol/config.yaml:ro
+
+  otel-gateway:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./gateway.yaml:/etc/otelcol/config.yaml:ro
+
+  # ------------------------------------------------- sigNoz backend --------
+  ingester:
+    # Lab deviation from the Foundry render: OpAMP management is disabled.
+    # With OpAMP on (fresh install, no orgId on the agent) the SigNoz manager
+    # pushes "nop" pipelines, so the OTLP receiver never listens on 4317.
+    # The static config below is the one from the render itself.
+    command:
+      - -c
+      - |
+        /signoz-otel-collector migrate sync check &&
+        /signoz-otel-collector --config=/etc/otel-collector-config.yaml
+    entrypoint:
+      - /bin/sh
+    environment:
+      - SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN=tcp://signoz-telemetrystore-clickhouse-0-0:9000
+      - SIGNOZ_OTEL_COLLECTOR_TIMEOUT=10m
+      - LOW_CARDINAL_EXCEPTION_GROUPING=false
+    image: signoz/signoz-otel-collector:latest
+    networks:
+      default:
+        aliases:
+          - signoz-ingester
+    restart: unless-stopped
+    volumes:
+      - ./ingester/ingester.yaml:/etc/otel-collector-config.yaml:ro
+
+  signoz-metastore-postgres-0:
+    container_name: signoz-metastore-postgres-0
+    environment:
+      - POSTGRES_DB=signoz
+      - POSTGRES_PASSWORD=signoz
+      - POSTGRES_USER=signoz
+    healthcheck:
+      interval: 30s
+      retries: 3
+      start_period: 30s
+      test:
+        - CMD-SHELL
+        - pg_isready -U signoz -d signoz
+      timeout: 10s
+    image: postgres:16
+    restart: unless-stopped
+    volumes:
+      - signoz-metastore-postgres-0-data:/var/lib/postgresql/data
+
+  signoz-signoz-0:
+    container_name: signoz-signoz-0
+    environment:
+      - SIGNOZ_SQLSTORE_POSTGRES_DSN=postgres://signoz:signoz@signoz-metastore-postgres-0:5432/signoz?sslmode=disable
+      - SIGNOZ_SQLSTORE_PROVIDER=postgres
+      - SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN=tcp://signoz-telemetrystore-clickhouse-0-0:9000
+      - SIGNOZ_TELEMETRYSTORE_PROVIDER=clickhouse
+    healthcheck:
+      interval: 30s
+      retries: 3
+      start_period: 60s
+      test:
+        - CMD
+        - wget
+        - --spider
+        - -q
+        - http://localhost:8080/api/v1/health
+      timeout: 10s
+    image: signoz/signoz:v0.154.0
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+  signoz-telemetrykeeper-clickhousekeeper-0:
+    container_name: signoz-telemetrykeeper-clickhousekeeper-0
+    entrypoint:
+      - /usr/bin/clickhouse-keeper
+      - --config-file=/etc/clickhouse-keeper/keeper.yaml
+    healthcheck:
+      interval: 30s
+      retries: 3
+      start_period: 40s
+      test:
+        - CMD
+        - clickhouse-keeper-client
+        - -h
+        - localhost
+        - -p
+        - "9181"
+        - -q
+        - ls
+      timeout: 10s
+    image: clickhouse/clickhouse-keeper:25.12.5
+    restart: unless-stopped
+    volumes:
+      - signoz-telemetrykeeper-0-data:/var/lib/clickhouse-keeper
+      - ./telemetrykeeper/clickhousekeeper/keeper-0.yaml:/etc/clickhouse-keeper/keeper.yaml:ro
+
+  signoz-telemetrystore-clickhouse-0-0:
+    container_name: signoz-telemetrystore-clickhouse-0-0
+    depends_on:
+      signoz-telemetrykeeper-clickhousekeeper-0:
+        condition: service_healthy
+      signoz-telemetrystore-clickhouse-user-scripts:
+        condition: service_completed_successfully
+    environment:
+      - CLICKHOUSE_SKIP_USER_SETUP=1
+      - CLICKHOUSE_CONFIG=/etc/clickhouse-server/config-0-0.yaml
+    healthcheck:
+      interval: 30s
+      retries: 3
+      start_period: 40s
+      test:
+        - CMD
+        - wget
+        - --spider
+        - -q
+        - http://localhost:8123/ping
+      timeout: 10s
+    image: clickhouse/clickhouse-server:25.12.5
+    ports:
+      - "127.0.0.1:8123:8123"
+    restart: unless-stopped
+    volumes:
+      - signoz-telemetrystore-0-0-data:/var/lib/clickhouse
+      - signoz-telemetrystore-user-scripts:/var/lib/clickhouse/user_scripts:ro
+      - ./telemetrystore/clickhouse/config-0-0.yaml:/etc/clickhouse-server/config-0-0.yaml:ro
+      - ./telemetrystore/clickhouse/functions.yaml:/etc/clickhouse-server/functions.yaml:ro
+
+  signoz-telemetrystore-clickhouse-user-scripts:
+    command:
+      - bash
+      - -c
+      - |-
+        version="v0.0.1"
+        node_os=$$(uname -s | tr '[:upper:]' '[:lower:]')
+        node_arch=$$(uname -m | sed s/aarch64/arm64/ | sed s/x86_64/amd64/)
+        echo "Fetching histogram-binary for $${node_os}/$${node_arch}"
+        cd /tmp
+        wget -O histogram-quantile.tar.gz "https://github.com/SigNoz/signoz/releases/download/histogram-quantile%2F$${version}/histogram-quantile_$${node_os}_$${node_arch}.tar.gz"
+        tar -xvzf histogram-quantile.tar.gz
+        mv histogram-quantile /var/lib/clickhouse/user_scripts/histogramQuantile
+    container_name: signoz-telemetrystore-clickhouse-user-scripts
+    image: clickhouse/clickhouse-server:25.12.5
+    restart: on-failure
+    volumes:
+      - signoz-telemetrystore-user-scripts:/var/lib/clickhouse/user_scripts
+
+  signoz-telemetrystore-migrator:
+    command:
+      - -c
+      - |
+        /signoz-otel-collector migrate ready &&
+        /signoz-otel-collector migrate bootstrap &&
+        /signoz-otel-collector migrate sync up &&
+        /signoz-otel-collector migrate async up
+    container_name: signoz-telemetrystore-migrator
+    entrypoint:
+      - /bin/sh
+    environment:
+      - SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN=tcp://signoz-telemetrystore-clickhouse-0-0:9000
+      - SIGNOZ_OTEL_COLLECTOR_TIMEOUT=10m
+    image: signoz/signoz-otel-collector:latest
+    restart: on-failure
+
+networks:
+  default:
+    name: lab-b_default
+
+volumes:
+  signoz-metastore-postgres-0-data:
+    name: signoz-metastore-postgres-0-data
+  signoz-telemetrykeeper-0-data:
+    name: signoz-telemetrykeeper-0-data
+  signoz-telemetrystore-0-0-data:
+    name: signoz-telemetrystore-0-0-data
+  signoz-telemetrystore-user-scripts:
+    name: signoz-telemetrystore-user-scripts

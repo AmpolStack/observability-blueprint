@@ -1,0 +1,7 @@
+# Unused by default in this lab: the ingester runs with its static config only.
+# With OpAMP enabled (compose command `--manager-config` + this file mounted),
+# SigNoz v0.154.0 answered "cannot create agent without orgId" on a fresh
+# install and pushed "nop" pipelines, leaving OTLP 4317 closed while every
+# container still reported healthy. See 07-laboratorio-comparativo.md §10.5.
+# Re-enable only after the SigNoz organization/collector registration works.
+server_endpoint: ws://signoz-signoz-0:4320/v1/opamp

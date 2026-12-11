@@ -1,0 +1,25 @@
+{
+  "name": "next-web",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "start": "next start -p 3000"
+  },
+  "dependencies": {
+    "next": "15.1.6",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/api-logs": "0.57.2",
+    "@opentelemetry/sdk-node": "0.57.2",
+    "@opentelemetry/sdk-metrics": "1.30.1",
+    "@opentelemetry/sdk-logs": "0.57.2",
+    "@opentelemetry/auto-instrumentations-node": "0.55.3",
+    "@opentelemetry/exporter-trace-otlp-grpc": "0.57.2",
+    "@opentelemetry/exporter-metrics-otlp-grpc": "0.57.2",
+    "@opentelemetry/exporter-logs-otlp-grpc": "0.57.2",
+    "typescript": "5.7.3",
+    "@types/react": "19.0.8",
+    "@types/node": "22.10.5"
+  }
+}

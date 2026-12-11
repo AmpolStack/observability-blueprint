@@ -1,0 +1,152 @@
+# Lab A — LGTM profile (Grafana + Prometheus + Loki + Tempo).
+#
+# One self-contained Compose project. Pipeline:
+#   four polyglot services -> otel-agent -> otel-gateway
+#     -> Prometheus (remote write) / Loki (OTLP) / Tempo (OTLP).
+#
+# Run from this directory:
+#   docker compose up -d --build
+#   docker compose down          # keep data
+#   docker compose down -v       # wipe lab volumes
+#
+# The four app services are intentionally duplicated in ../lab-b/compose.yaml
+# so each lab is one readable file. Only the gateway/backends differ; if you
+# change a service here, mirror it there.
+
+name: lab-a
+
+services:
+  # ---------------------------------------------------------------- apps ----
+  next-web:
+    build: ../services/next-web
+    environment:
+      OTEL_SERVICE_NAME: next-web
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=lab,deployment.environment=lab"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      NEST_API_URL: http://nest-api:8002
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on:
+      - otel-agent
+
+  nest-api:
+    build: ../services/nest-api
+    environment:
+      OTEL_SERVICE_NAME: nest-api
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=lab,deployment.environment=lab"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      PYTHON_API_URL: http://python-api:8001
+    ports:
+      - "127.0.0.1:8002:8002"
+    depends_on:
+      - otel-agent
+
+  python-api:
+    build: ../services/python-api
+    environment:
+      OTEL_SERVICE_NAME: python-api
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=lab,deployment.environment=lab"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      DOTNET_API_URL: http://dotnet-api:8003
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      - otel-agent
+
+  dotnet-api:
+    build: ../services/dotnet-api
+    environment:
+      OTEL_SERVICE_NAME: dotnet-api
+      OTEL_RESOURCE_ATTRIBUTES: "service.namespace=lab,deployment.environment=lab"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      OTEL_METRIC_EXPORT_INTERVAL: "15000"
+    ports:
+      - "127.0.0.1:8003:8003"
+    depends_on:
+      - otel-agent
+
+  loadgen:
+    build: ../services/loadgen
+    environment:
+      TARGET_URL: http://next-web:3000
+      LAB_RATE: "10"
+      LAB_DURATION: "600"
+      LAB_SEED: "42"
+    depends_on:
+      - next-web
+
+  # ------------------------------------------------------------ pipeline ----
+  otel-agent:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../otel/agent.yaml:/etc/otelcol/config.yaml:ro
+
+  otel-gateway:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./gateway.yaml:/etc/otelcol/config.yaml:ro
+
+  # ------------------------------------------------------------ backends ----
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=24h
+      - --web.enable-remote-write-receiver
+      - --enable-feature=exemplar-storage
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  loki:
+    image: grafana/loki:3.2.1
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+      - loki
+      - tempo
+
+volumes:
+  prom-data:
+  loki-data:
+  tempo-data:
+  grafana-data:
